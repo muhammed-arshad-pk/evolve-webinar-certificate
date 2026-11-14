@@ -1,0 +1,63 @@
+# Runs once a day and does two things:
+#  1. Reads the settings from Supabase, so a free project never pauses (they pause after ~7 days idle).
+#  2. Saves the admin's current topic + date into public/settings-fallback.json and commits it if it
+#     changed, so certificates keep the latest topic/date even if Supabase is ever unreachable.
+# It uses the public URL + anon key already in public/config.js, so no secrets are needed.
+name: Keep Supabase awake
+
+on:
+  schedule:
+    - cron: '17 3 * * *' # 03:17 UTC (08:47 IST) every day
+  workflow_dispatch: # allows a manual run from the Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Ping Supabase and refresh the fallback settings
+        run: |
+          node -e '
+            const fs = require("fs");
+            global.window = {};
+            require("./public/config.js");
+            const { supabaseUrl, supabaseAnonKey } = window.SITE_CONFIG;
+            if (!supabaseUrl || !supabaseAnonKey) {
+              console.log("Supabase is not configured in public/config.js yet - nothing to do.");
+              process.exit(0);
+            }
+            fetch(supabaseUrl + "/rest/v1/settings?select=topic,webinar_date&id=eq.1", {
+              headers: { apikey: supabaseAnonKey, Authorization: "Bearer " + supabaseAnonKey },
+            }).then(async (res) => {
+              const body = await res.text();
+              console.log("Supabase responded", res.status, body);
+              if (!res.ok) process.exit(1);
+              const row = JSON.parse(body)[0];
+              if (!row) return;
+              const file = "public/settings-fallback.json";
+              const next = JSON.stringify({ topic: row.topic, webinarDate: row.webinar_date }, null, 2) + "\n";
+              if (fs.readFileSync(file, "utf8") !== next) {
+                fs.writeFileSync(file, next);
+                console.log("Fallback settings updated.");
+              }
+            }).catch((err) => { console.error(err); process.exit(1); });
+          '
+
+      - name: Commit updated fallback settings
+        run: |
+          if git diff --quiet -- public/settings-fallback.json; then
+            echo "No change."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+            git add public/settings-fallback.json
+            git commit -m "Update fallback certificate settings from Supabase"
+            git push
+          fi

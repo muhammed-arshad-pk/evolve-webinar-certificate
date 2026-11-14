@@ -1,16 +1,22 @@
 // ===== Settings =====
 const CONFIG = {
-  webinarDate: '10 October 2026',          // <-- fixed date printed on every certificate
-  template: 'assets/certificate.jpeg',
   fileName: 'Evolve-Webinar-Certificate',
-  scale: 3,                                 // render at 3x the template size for sharper text
-
-  // Positions measured on the 1001 x 713 template (pixels).
-  name: { x: 530, y: 329, maxWidth: 296, size: 28, minSize: 13,
-          font: 'italic 600 {size}px "Playfair Display", Georgia, serif', color: '#3d1a5c' },
-  date: { x: 788, y: 457, maxWidth: 168, size: 17, minSize: 11,
-          font: 'bold {size}px Arial, Helvetica, sans-serif', color: '#1f1a24' },
 };
+
+const $ = (sel) => document.querySelector(sel);
+
+// Topic + date come from the admin panel (Supabase), falling back to config.js defaults.
+const settingsReady = Cert.loadSettings().then((settings) => {
+  const lines = settings.topic.split('\n').map((l) => l.trim()).filter(Boolean);
+  const h1 = $('#topic-title');
+  h1.textContent = '';
+  lines.forEach((l, i) => {
+    if (i) h1.appendChild(document.createElement('br'));
+    h1.appendChild(document.createTextNode((i === 0 ? '“' : '') + l + (i === lines.length - 1 ? '”' : '')));
+  });
+  h1.classList.remove('loading');
+  return settings;
+});
 
 // ===== Star ratings =====
 const ratings = {};
@@ -37,8 +43,6 @@ document.querySelectorAll('.rating-row').forEach((row) => {
 });
 
 // ===== Helpers =====
-const $ = (sel) => document.querySelector(sel);
-
 function showError(el, msg) {
   el.textContent = msg;
   el.hidden = !msg;
@@ -52,12 +56,37 @@ function tidyName(raw) {
 }
 
 // ===== Storage =====
-// Demo mode: feedback is not stored anywhere yet.
-// TODO: replace with a Supabase insert, e.g.
-//   const { error } = await supabase.from('feedback').insert(data);
-//   if (error) throw new Error('Could not save your feedback. Please try again.');
-async function saveFeedback(data) {
-  console.info('Feedback (demo, not saved):', data);
+// Never throws: the certificate is given out even if the feedback can't be saved.
+async function saveFeedback(data, settings) {
+  try {
+    await insertFeedback(data, settings);
+  } catch (err) {
+    console.warn('Feedback not saved, giving the certificate anyway.', err);
+  }
+}
+
+async function insertFeedback(data, settings) {
+  if (!Cert.db) {
+    console.info('Supabase not configured - feedback not saved:', data);
+    return;
+  }
+  const row = {
+    topic: settings.topic,
+    webinar_date: settings.webinarDate,
+    name: data.name,
+    email: data.email.trim().toLowerCase(),
+    phone: data.phone || null,
+    organization: data.organization || null,
+    designation: data.designation || null,
+    overall: data.overall,
+    content: data.content,
+    speaker: data.speaker,
+    recommend: data.recommend,
+    liked: data.liked || null,
+    suggestions: data.suggestions || null,
+  };
+  const { error } = await Cert.db.from('feedback').insert(row).abortSignal(Cert.timeoutSignal(8000));
+  if (error) throw error;
 }
 
 // ===== Feedback submit =====
@@ -90,9 +119,9 @@ form.addEventListener('submit', async (e) => {
   btn.disabled = true;
   btn.textContent = 'Submitting…';
   try {
-    data.submittedAt = new Date().toISOString();
-    await saveFeedback(data);
-    await showCertificate(data.name);
+    const settings = await settingsReady;
+    await saveFeedback(data, settings);
+    await showCertificate(data.name, settings);
   } catch (err) {
     showError(formError, err.message || 'Something went wrong. Please try again.');
   } finally {
@@ -101,56 +130,11 @@ form.addEventListener('submit', async (e) => {
   }
 });
 
-// ===== Certificate rendering =====
-let templateImg = null;
-function loadTemplate() {
-  if (templateImg) return Promise.resolve(templateImg);
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve((templateImg = img));
-    img.onerror = () => reject(new Error('Could not load the certificate template.'));
-    img.src = CONFIG.template;
-  });
-}
-
-function drawFitted(ctx, text, spec, s) {
-  let size = spec.size;
-  const fontAt = (px) => spec.font.replace('{size}', px * s);
-  ctx.font = fontAt(size);
-  while (ctx.measureText(text).width > spec.maxWidth * s && size > spec.minSize) {
-    size -= 0.5;
-    ctx.font = fontAt(size);
-  }
-  ctx.fillStyle = spec.color;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText(text, spec.x * s, spec.y * s, spec.maxWidth * s);
-}
-
-async function renderCertificate(name) {
-  const img = await loadTemplate();
-  await Promise.all([
-    document.fonts.load(CONFIG.name.font.replace('{size}', 40)),
-    document.fonts.load(CONFIG.date.font.replace('{size}', 20)),
-  ]).catch(() => {});
-
-  const s = CONFIG.scale;
-  const canvas = $('#cert-canvas');
-  canvas.width = img.naturalWidth * s;
-  canvas.height = img.naturalHeight * s;
-  const ctx = canvas.getContext('2d');
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-
-  drawFitted(ctx, name, CONFIG.name, s);
-  drawFitted(ctx, CONFIG.webinarDate, CONFIG.date, s);
-  return canvas;
-}
-
+// ===== Certificate =====
 let currentName = '';
-async function showCertificate(name) {
+async function showCertificate(name, settings) {
   currentName = name;
-  await renderCertificate(name);
+  await Cert.renderCertificate($('#cert-canvas'), { name, ...settings });
   $('#thanks-name').textContent = name;
   $('#form-section').hidden = true;
   $('#cert-section').hidden = false;
@@ -164,8 +148,8 @@ function safeFileName() {
 
 $('#download-pdf').addEventListener('click', () => {
   const canvas = $('#cert-canvas');
-  const w = canvas.width / CONFIG.scale;
-  const h = canvas.height / CONFIG.scale;
+  const w = canvas.width / Cert.CERT.scale;
+  const h = canvas.height / Cert.CERT.scale;
   const { jsPDF } = window.jspdf;
   const pdf = new jsPDF({ orientation: 'landscape', unit: 'px', format: [w, h], hotfixes: ['px_scaling'] });
   pdf.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, w, h);
