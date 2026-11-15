@@ -10,8 +10,5 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs",
-  "dependencies": {
-    "jspdf": "^2.5.2"
-  }
+  "type": "commonjs"
 }

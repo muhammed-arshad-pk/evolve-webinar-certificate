@@ -132,8 +132,11 @@ form.addEventListener('submit', async (e) => {
 
 // ===== Certificate =====
 let currentName = '';
+let currentData = null;
 async function showCertificate(name, settings) {
   currentName = name;
+  currentData = { name, topic: settings.topic, webinarDate: settings.webinarDate };
+  Cert.buildPdf(currentData).catch(() => {}); // warm up: fetch the PDF tools in the background
   await Cert.renderCertificate($('#cert-canvas'), { name, ...settings });
   $('#thanks-name').textContent = name;
   $('#form-section').hidden = true;
@@ -146,22 +149,32 @@ function safeFileName() {
   return `${CONFIG.fileName}-${slug || 'Participant'}`;
 }
 
-$('#download-pdf').addEventListener('click', () => {
-  const canvas = $('#cert-canvas');
-  const w = canvas.width / Cert.CERT.scale;
-  const h = canvas.height / Cert.CERT.scale;
-  const { jsPDF } = window.jspdf;
-  const pdf = new jsPDF({ orientation: 'landscape', unit: 'px', format: [w, h], hotfixes: ['px_scaling'] });
-  pdf.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, w, h);
-  pdf.save(safeFileName() + '.pdf');
+function downloadBlob(blob, fileName) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+$('#download-pdf').addEventListener('click', async () => {
+  const btn = $('#download-pdf');
+  btn.disabled = true;
+  btn.textContent = 'Preparing PDF…';
+  try {
+    const bytes = await Cert.buildPdf(currentData);
+    downloadBlob(new Blob([bytes], { type: 'application/pdf' }), safeFileName() + '.pdf');
+  } catch (err) {
+    console.error(err);
+    alert('Sorry, the PDF could not be created. Please try again, or use "Download Image (PNG)".');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Download PDF';
+  }
 });
 
 $('#download-png').addEventListener('click', () => {
-  $('#cert-canvas').toBlob((blob) => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = safeFileName() + '.png';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  }, 'image/png');
+  $('#cert-canvas').toBlob((blob) => downloadBlob(blob, safeFileName() + '.png'), 'image/png');
 });

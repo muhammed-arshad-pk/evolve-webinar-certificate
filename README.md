@@ -53,7 +53,9 @@ Then open the URL it prints (usually http://localhost:3000), and `/admin` for th
 ## Files
 
 - `public/config.js`: Supabase keys and the fallback topic/date.
-- `public/certificate.js`: loads the settings and draws the name, topic and date onto the template (positions, fonts and colours are in `CERT`, in pixels on the 1001×713 template).
-- `public/assets/certificate-blank.jpeg`: the template with the topic area left empty. `public/assets/certificate.jpeg` is the original.
+- `public/certificate.js`: loads the settings, lays out the name, topic and date (positions, sizes and colours are in `CERT`, in PDF points from the top-left), draws the on-screen preview / PNG, and builds the PDF.
+- `public/assets/certificate-blank.pdf`: the original certificate PDF (`webinar Certificate final.pdf`) with the topic text removed. The PDF download writes the name, topic and date onto it as real text with pdf-lib, so it stays sharp at any zoom.
+- `public/assets/certificate-blank.jpg`: a high-resolution render of that PDF, used for the preview and the PNG download.
+- `public/fonts/`: Playfair Display SemiBold Italic (name) and Arimo Bold (topic and date; same metrics as Arial Bold), both under the SIL Open Font License.
 - `public/app.js`: the participant form. `public/admin/`: the admin panel.
 - `supabase/schema.sql`: tables and access rules. Anyone can submit feedback and read the current settings. Only signed-in admins can read responses or change the settings.
