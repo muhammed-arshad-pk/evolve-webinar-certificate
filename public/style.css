@@ -30,7 +30,7 @@ body {
     #fff;
   border-bottom: 4px solid var(--gold);
 }
-.logo { width: 170px; max-width: 60%; }
+.logo { width: 190px; max-width: 60%; height: auto; }
 .eyebrow {
   margin: 14px 0 6px;
   color: var(--gold);
@@ -189,7 +189,7 @@ footer a { color: var(--purple); }
   background: #fff;
   border-bottom: 4px solid var(--gold);
 }
-.admin-logo { height: 38px; }
+.admin-logo { height: 38px; width: auto; }
 .admin-title { font-weight: 600; color: var(--purple); margin-right: auto; }
 .muted-small { color: var(--muted); font-size: .85rem; }
 .admin-main { max-width: 1200px; margin: 24px auto 40px; display: grid; gap: 20px; }
